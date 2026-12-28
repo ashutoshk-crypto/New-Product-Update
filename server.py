@@ -15,6 +15,11 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 LIMIT = 200
 
 
+def hue(s):
+    """Stable color hue per site name."""
+    return sum(ord(ch) for ch in s) * 37 % 360
+
+
 def query(sql, args=()):
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     try:
@@ -71,10 +76,12 @@ def render(qs):
     sw, sa = (" AND site=?", [site]) if site else ("", [])
     summ = query(f"SELECT site, category, count(*) c, max(went_live) FROM pages WHERE {new_cond}{sw} "
                  f"GROUP BY site, category ORDER BY c DESC LIMIT 40", new_args + sa)
+    mx = max([r[2] for r in summ] or [1])
     summ_html = "".join(
-        f'<a class="sum{" on" if (s == site and c == cat) else ""}" href="/?{urlencode({"site": s, "cat": c or "", "new": 1})}">'
-        f'<b>{n:,}</b> {html.escape((c or "(none)") if site else f"{s} / {c}")}'
-        f'<small>latest {html.escape((lw or "—")[:10])}</small></a>'
+        f'<a class="sum{" on" if (s == site and c == cat) else ""}" style="--w:{max(6, n * 100 // mx)}%;--h:{hue(s)}" '
+        f'href="/?{urlencode({"site": s, "cat": c or "", "new": 1})}"><i class=dot></i>'
+        f'<span class=lbl>{html.escape((c or "(none)") if site else f"{s} / {c}")}'
+        f'<small>latest {html.escape((lw or "—")[:10])}</small></span><b>{n:,}</b></a>'
         for s, c, n, lw in summ) or "<span class=muted>Nothing new yet.</span>"
     cat_opts ="".join(f'<option value="{html.escape(c or "")}"{" selected" if c == cat else ""}>{html.escape(c or "")} ({n:,})</option>'
                        for c, n in cats)
@@ -88,61 +95,79 @@ def render(qs):
     e = html.escape
     opts = "".join(f'<option{" selected" if s == site else ""}>{e(s)}</option>' for s in sites)
     body = "".join(
-        f"<tr><td><span class=chip>{e(r[0])}</span></td>"
+        f"<tr><td><span class=chip style='--h:{hue(r[0])}'>{e(r[0])}</span></td>"
         f"<td><a class=title href='{e(r[2])}' target=_blank>{e(r[1] or unquote(r[2]))}</a>"
         f"<div class=url>{e(unquote(r[2]))}</div></td>"
-        f"<td>{e((r[3] or '—')[:10])}<div class=src>{e(r[4] or '')}</div></td>"
+        f"<td>{e((r[3] or '—')[:10])}{'<div><span class=badge>LIVE TODAY</span></div>' if (r[3] or '').startswith(today) else ''}"
+        f"<div class=src>{e(r[4] or '')}</div></td>"
         f"<td class=muted>{e(r[5][:16].replace('T', ' '))}</td></tr>"
         for r in rows) or "<tr><td colspan=4 class=empty>No pages match these filters.</td></tr>"
     return f"""<!doctype html><html><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>Launch Watcher</title>
 <style>
-:root{{--bg:#f6f7fb;--card:#fff;--text:#1b1f2a;--muted:#7a8194;--line:#e8eaf1;--accent:#5b5bf0;--accent-soft:#ececff}}
-@media(prefers-color-scheme:dark){{:root{{--bg:#0e1118;--card:#171b25;--text:#e8eaf2;--muted:#8d94a8;--line:#262c3a;--accent:#8b8bff;--accent-soft:#25264a}}}}
+:root{{--bg:#f3f4fb;--card:#fff;--text:#141a2e;--muted:#6a7290;--line:#e5e8f3;--accent:#5b5bf0;--accent2:#a06bff;--soft:#eeeeff;--green:#0f9d58;--greensoft:#dff5e9;--shadow:0 1px 2px rgba(20,26,60,.05),0 10px 28px -14px rgba(20,26,60,.22);--chipbg:94%;--chipfg:32%;--bar:.20}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0a0d15;--card:#141925;--text:#eef0f9;--muted:#929ab5;--line:#242b3e;--accent:#8b8bff;--accent2:#b78cff;--soft:#222551;--green:#3ddc84;--greensoft:#12301f;--shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px -14px rgba(0,0,0,.7);--chipbg:22%;--chipfg:78%;--bar:.30}}}}
 *{{box-sizing:border-box}}
-body{{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,sans-serif}}
-.wrap{{max-width:1500px;margin:0 auto;padding:32px 20px 48px}}
-header{{display:flex;align-items:center;gap:12px;margin-bottom:24px}}
-.logo{{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#5b5bf0,#a06bff);display:grid;place-items:center;color:#fff;font-size:20px}}
-h1{{font-size:22px;margin:0}}
+body{{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}}
+.wrap{{max-width:1500px;margin:0 auto;padding:28px 24px 56px}}
+header.hero{{position:relative;overflow:hidden;display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:26px;padding:30px 34px;border-radius:22px;color:#fff;background:linear-gradient(120deg,#4338ca 0%,#7c3aed 55%,#db2777 100%);box-shadow:0 18px 40px -18px rgba(124,58,237,.7)}}
+header.hero::after{{content:"";position:absolute;right:-60px;top:-80px;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 70%)}}
+.logo{{width:56px;height:56px;border-radius:16px;background:rgba(255,255,255,.18);backdrop-filter:blur(6px);display:grid;place-items:center;font-size:28px;border:1px solid rgba(255,255,255,.3)}}
+h1{{font-size:32px;line-height:1.1;margin:0;letter-spacing:-.8px;font-weight:800}}
 .sub{{color:var(--muted);font-size:13px}}
-.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:20px}}
-.stat{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}}
-.stat b{{display:block;font-size:26px;letter-spacing:-.5px}}
-.stat span{{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}}
-form{{display:flex;flex-wrap:wrap;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:20px}}
-input,select{{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;outline:none}}
-input{{flex:1;min-width:200px}}
-input:focus,select:focus{{border-color:var(--accent)}}
-button{{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:9px 20px;font:inherit;font-weight:600;cursor:pointer}}
-button:hover{{opacity:.9}}
-.card{{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}}
-table{{width:100%;border-collapse:collapse}}
-th{{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:12px 16px;background:var(--bg);border-bottom:1px solid var(--line)}}
-td{{padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top}}
+.hero .sub{{color:rgba(255,255,255,.85);font-size:14px;margin-top:4px}}
+.live{{position:relative;z-index:1;margin-left:auto;display:flex;align-items:center;gap:9px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);padding:9px 16px;border-radius:999px;font-weight:600;font-size:13px}}
+.live i{{width:9px;height:9px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.7);animation:pulse 1.8s infinite}}
+@keyframes pulse{{70%{{box-shadow:0 0 0 9px rgba(74,222,128,0)}}100%{{box-shadow:0 0 0 0 rgba(74,222,128,0)}}}}
+.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin-bottom:20px}}
+.stat{{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px 16px;box-shadow:var(--shadow)}}
+.stat::before{{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--c)}}
+.stat:nth-child(1){{--c:#6366f1}}.stat:nth-child(2){{--c:#a855f7}}.stat:nth-child(3){{--c:#10b981}}.stat:nth-child(4){{--c:#f59e0b}}
+.stat b{{display:block;font-size:34px;line-height:1.1;letter-spacing:-1px;font-weight:800}}
+.stat span{{color:var(--muted);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}}
+.stat:nth-child(1) span::before{{content:"📄  "}}.stat:nth-child(2) span::before{{content:"✨  "}}.stat:nth-child(3) span::before{{content:"🟢  "}}.stat:nth-child(4) span::before{{content:"🌐  "}}
+form{{display:flex;flex-wrap:wrap;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:20px;box-shadow:var(--shadow)}}
+input,select{{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font:inherit;outline:none;transition:.15s}}
+input{{flex:1;min-width:220px}}
+input:focus,select:focus{{border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}}
+button{{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:0;border-radius:12px;padding:10px 26px;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 8px 18px -8px var(--accent);transition:.15s}}
+button:hover{{transform:translateY(-1px)}}
+.card{{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow-x:auto}}
+table{{width:100%;border-collapse:collapse;table-layout:fixed}}
+th{{text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);padding:14px 18px;background:var(--bg);border-bottom:1px solid var(--line)}}
+td{{padding:16px 18px;border-bottom:1px solid var(--line);vertical-align:top;transition:background .12s}}
 tr:last-child td{{border-bottom:0}}
-tbody tr:hover{{background:var(--accent-soft)}}
-.chip{{display:inline-block;background:var(--accent-soft);color:var(--accent);padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}}
-a.title{{color:var(--text);font-weight:600;text-decoration:none;overflow-wrap:anywhere;word-break:break-all}}
-.card{{overflow-x:auto}}table{{table-layout:fixed}}
-th:nth-child(1){{width:130px}}th:nth-child(3){{width:120px}}th:nth-child(4){{width:140px}}
-td:nth-child(2){{overflow-wrap:anywhere}}
+tbody tr:hover td{{background:var(--soft)}}
+tbody tr:hover td:first-child{{box-shadow:inset 4px 0 0 var(--accent)}}
+.chip{{display:inline-block;background:hsl(var(--h) 85% var(--chipbg));color:hsl(var(--h) 60% var(--chipfg));padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}}
+a.title{{color:var(--text);font-weight:700;font-size:15px;text-decoration:none;overflow-wrap:anywhere;word-break:break-all}}
 a.title:hover{{color:var(--accent)}}
-.url{{color:var(--muted);font-size:12px;word-break:break-all;max-width:520px}}
-.src{{color:var(--muted);font-size:11px}}
+th:nth-child(1){{width:140px}}th:nth-child(3){{width:130px}}th:nth-child(4){{width:140px}}
+td:nth-child(2){{overflow-wrap:anywhere}}
+td:nth-child(3){{white-space:nowrap;font-weight:600}}
+.url{{color:var(--muted);font-size:12px;word-break:break-all;max-width:620px;margin-top:2px}}
+.src{{color:var(--muted);font-size:11px;font-weight:400}}
+.badge{{display:inline-block;margin-top:4px;background:var(--greensoft);color:var(--green);font-size:10px;font-weight:800;letter-spacing:.07em;padding:2px 9px;border-radius:999px}}
 .muted{{color:var(--muted);white-space:nowrap}}
-td:nth-child(3){{white-space:nowrap}}
-.layout{{display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px;align-items:start}}
-aside{{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto}}
+.layout{{display:grid;grid-template-columns:360px minmax(0,1fr);gap:22px;align-items:start}}
+aside{{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;border-radius:18px;scrollbar-width:thin}}
 @media(max-width:900px){{.layout{{grid-template-columns:1fr}}aside{{position:static;max-height:none}}}}
-.sums{{display:flex;flex-direction:column;gap:6px}}
-a.sum{{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 12px;color:var(--text);text-decoration:none;font-size:13px}}
-a.sum b{{color:var(--accent)}}a.sum small{{color:var(--muted);font-size:11px}}
-a.sum:hover,a.sum.on{{border-color:var(--accent);background:var(--accent-soft)}}
-.empty{{text-align:center;color:var(--muted);padding:40px}}
-footer{{color:var(--muted);font-size:12px;margin-top:14px;text-align:center}}
+aside .card{{padding:18px!important}}
+aside .card>.sub{{font-size:15px;color:var(--text)}}
+.sums{{display:flex;flex-direction:column;gap:7px}}
+a.sum{{display:flex;align-items:center;gap:11px;padding:9px 13px;border:1px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;
+ background:linear-gradient(90deg,hsl(var(--h) 80% 55% / var(--bar)) var(--w),transparent var(--w));transition:.15s}}
+a.sum .dot{{flex:none;width:10px;height:10px;border-radius:50%;background:hsl(var(--h) 75% 55%)}}
+a.sum .lbl{{flex:1;min-width:0;font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+a.sum .lbl small{{display:block;font-weight:400;font-size:11px;color:var(--muted)}}
+a.sum b{{font-size:16px;letter-spacing:-.3px}}
+a.sum:hover{{transform:translateX(3px);border-color:hsl(var(--h) 70% 55%)}}
+a.sum.on{{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}}
+.empty{{text-align:center;color:var(--muted);padding:48px}}
+footer{{color:var(--muted);font-size:12.5px;margin-top:16px;text-align:center}}
+footer a{{display:inline-block;padding:6px 14px;border:1px solid var(--line);border-radius:10px;color:var(--accent);text-decoration:none;font-weight:700;background:var(--card)}}
 </style></head><body><div class=wrap>
-<header><div class=logo>🚀</div><div><h1>Launch Watcher</h1><div class=sub>New pages across competitor sites, with go-live dates</div></div></header>
+<header class=hero><div class=logo>🚀</div><div><h1>Launch Watcher</h1><div class=sub>New pages across {len(sites)} competitor sites, with go-live dates</div></div><div class=live><i></i>Watching {len(sites)} sites &middot; {today}</div></header>
 <div class=layout><aside><div class=card style="padding:14px 16px"><div class=sub style="margin-bottom:10px;font-weight:600">What's new, by category{f' · {e(site)}' if site else ''} <span class=muted style="font-weight:400">(click to filter)</span></div><div class=sums>{summ_html}</div></div></aside><main>
 <div class=stats>
 <div class=stat><b>{total:,}</b><span>Pages tracked</span></div>
