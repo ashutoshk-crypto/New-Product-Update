@@ -33,6 +33,7 @@ UA = "LaunchWatcher/1.0 (+personal monitoring script)"
 TIMEOUT = 20
 UNRELIABLE_RATIO = 0.25  # site is "unreliable" if >25% of its sitemap dates are today
 RECENT_DAYS = 7
+RECENT_MAX = 20000  # more than this many recently-dated pages per site = bulk refresh, not launches
 TRACKING = {"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -140,9 +141,11 @@ def discover(site):
         urls = crawl(base, site.get("max_pages", 200), site.get("crawl_depth", 2))
     inc = [re.compile(p) for p in site.get("include", [])]
     exc = [re.compile(p) for p in site.get("exclude", [])]
+    exc_cat = set(site.get("exclude_categories", []))  # auto-generated page types (per-asset, per-pair, ...) we don't track
     def keep(u):
         path = urlparse(u).path or "/"
-        return (not inc or any(p.search(path) for p in inc)) and not any(p.search(path) for p in exc)
+        return ((not inc or any(p.search(path) for p in inc)) and not any(p.search(path) for p in exc)
+                and category_of(u) not in exc_cat)
     return {u: lm for u, lm in urls.items() if keep(u)}
 
 
@@ -324,16 +327,19 @@ def process_site(pg, site, found, all_new):
             cur.execute("INSERT INTO category_counts VALUES (%s,%s,%s) ON CONFLICT (site, category) "
                         "DO UPDATE SET n = category_counts.n + EXCLUDED.n", (name, cat, n))
         # per-site stats + the rolling 7-day window of pages whose sitemap date is recent
-        today_n = sum(1 for lm in found.values() if lm and lm.startswith(today.isoformat()))
-        unreliable = bool(found) and today_n / len(found) > UNRELIABLE_RATIO
+        recent_days = tuple((today - timedelta(days=i)).isoformat() for i in range(RECENT_DAYS))
+        today_n = sum(1 for lm in found.values() if lm and lm.startswith(recent_days))  # pages dated in the last 7 days
+        # A sitemap that re-dates a large share of its pages (or tens of thousands per week) is bulk-refreshing
+        # auto-generated pages, not publishing launches, so its dates are not trusted.
+        unreliable = bool(found) and (today_n / len(found) > UNRELIABLE_RATIO or today_n > RECENT_MAX)
         cur.execute("INSERT INTO site_stats VALUES (%s,%s,%s,%s,%s) ON CONFLICT (site) DO UPDATE SET "
                     "total=EXCLUDED.total, today_count=EXCLUDED.today_count, unreliable=EXCLUDED.unreliable, "
                     "synced_at=EXCLUDED.synced_at", (name, prev_total + len(new_urls), today_n, unreliable, detected))
         recent_days = tuple((today - timedelta(days=i)).isoformat() for i in range(RECENT_DAYS))
         recent = [] if unreliable else [(u, lm) for u, lm in found.items() if lm and lm.startswith(recent_days)]
-        for u, lm in recent:
-            cur.execute("INSERT INTO pages VALUES (%s,%s,NULL,%s,%s,'sitemap lastmod',1,%s) ON CONFLICT (url) DO NOTHING",
-                        (u, name, detected, lm, category_of(u)))
+        if recent:  # one batched call (pipelined), not one network round trip per row
+            cur.executemany("INSERT INTO pages VALUES (%s,%s,NULL,%s,%s,'sitemap lastmod',1,%s) ON CONFLICT (url) DO NOTHING",
+                            [(u, name, detected, lm, category_of(u)) for u, lm in recent])
         cur.execute("DELETE FROM pages WHERE site=%s AND baseline=1 AND url <> ALL(%s)", (name, [u for u, _ in recent]))
     pg.commit()
     if baseline:

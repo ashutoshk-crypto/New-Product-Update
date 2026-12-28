@@ -26,6 +26,19 @@ def _load_segments():
 
 
 SEGMENT = _load_segments()
+
+
+def _load_excludes():
+    """site name -> list of excluded (auto-generated) page categories, from sites.json."""
+    try:
+        import json
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sites.json")) as f:
+            return {x["name"]: x.get("exclude_categories", []) for x in json.load(f)}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+EXCLUDES = _load_excludes()
 SEGMENTS = [("crypto", "Crypto"), ("stocks", "Stocks")]
 
 
@@ -165,6 +178,12 @@ def render(qs):
         for s, c, n, lw in summ) or "<span class=muted>Nothing new yet.</span>"
     cat_opts ="".join(f'<option value="{html.escape(c or "")}"{" selected" if c == cat else ""}>{html.escape(c or "")} ({n:,})</option>'
                        for c, n in cats)
+    ex_rows = "".join(f"<li><b>{html.escape(n)}</b>: {html.escape(', '.join(EXCLUDES[n]))}</li>"
+                      for n in sites if EXCLUDES.get(n))
+    notice = ("<div class=notice><div><b>Auto-generated pages are not tracked.</b> We skip pages that exist once per "
+              "coin, stock, trading pair or fund (prices, converters, per-stock pages and similar), so \"new\" means real "
+              "new content, not bulk-generated URLs.</div>"
+              f"<details><summary>See what is excluded for each site</summary><ul>{ex_rows}</ul></details></div>") if ex_rows else ""
     nav = ""
     if pages_n > 1:
         prev = f'<a href="/?{base_qs}&p={pg - 1}">&larr; Prev</a>' if pg > 1 else ""
@@ -204,6 +223,9 @@ h1{{font-size:32px;line-height:1.1;margin:0;letter-spacing:-.8px;font-weight:800
 .stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin-bottom:20px}}
 .stat{{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px 16px;box-shadow:var(--shadow)}}
 .stat::before{{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--c)}}
+.notice{{background:var(--soft);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:14px;padding:12px 16px;margin-bottom:16px;font-size:13px;line-height:1.5}}
+.notice summary{{cursor:pointer;color:var(--accent);font-weight:700;margin-top:6px}}
+.notice ul{{margin:8px 0 2px;padding-left:18px;color:var(--muted)}}.notice li{{margin:3px 0}}.notice li b{{color:var(--text)}}
 .seg{{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}}
 .seg a{{display:inline-flex;align-items:baseline;gap:8px;padding:9px 20px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);text-decoration:none;font-weight:700;box-shadow:var(--shadow);transition:.15s}}
 .seg a small{{color:var(--muted);font-weight:500;font-size:11px}}
@@ -269,6 +291,7 @@ footer a{{display:inline-block;padding:6px 14px;border:1px solid var(--line);bor
 <div class=stat><b>{live_today:,}</b><span>Live today ({today})</span></div>
 <div class=stat><b>{len(sites)}</b><span>Sites watched</span></div>
 </div>
+{notice}
 <form>
 <label class=f><span>Domain</span><select name=seg onchange="this.form.site.value='';this.form.cat.value='';this.form.submit()"><option value=''>All domains</option>{seg_opts}</select></label>
 <label class=f><span>Site</span><select name=site onchange="this.form.cat.value='';this.form.submit()"><option value=''>All sites</option>{opts}</select></label>

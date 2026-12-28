@@ -19,7 +19,12 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "crypto"
+    "segment": "crypto",
+    "exclude_categories": [
+      "converter",
+      "stock",
+      "price-prediction"
+    ]
   },
   {
     "name": "groww.in",
@@ -30,7 +35,11 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "stocks"
+    "segment": "stocks",
+    "exclude_categories": [
+      "stocks",
+      "bonds"
+    ]
   },
   {
     "name": "5paisa.com",
@@ -41,7 +50,11 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "stocks"
+    "segment": "stocks",
+    "exclude_categories": [
+      "stocks",
+      "mutual-funds"
+    ]
   },
   {
     "name": "dhan.co",
@@ -52,7 +65,11 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "stocks"
+    "segment": "stocks",
+    "exclude_categories": [
+      "stocks",
+      "us-stocks"
+    ]
   },
   {
     "name": "sahi.com",
@@ -74,7 +91,11 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "stocks"
+    "segment": "stocks",
+    "exclude_categories": [
+      "stocks",
+      "us-stocks"
+    ]
   },
   {
     "name": "angelone.in",
@@ -85,7 +106,13 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "stocks"
+    "segment": "stocks",
+    "exclude_categories": [
+      "stocks",
+      "us-stocks",
+      "us-etfs",
+      "mutual-funds"
+    ]
   },
   {
     "name": "binance.com",
@@ -96,7 +123,26 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "crypto"
+    "segment": "crypto",
+    "exclude_categories": [
+      "price",
+      "how-to-buy",
+      "stocks",
+      "convert",
+      "trading-bots",
+      "crypto",
+      "square",
+      "futures",
+      "orderbook",
+      "trade",
+      "trade-cl",
+      "price-prediction",
+      "fiat",
+      "smart-money",
+      "alpha",
+      "eoptions",
+      "loan"
+    ]
   },
   {
     "name": "coingecko.com",
@@ -107,6 +153,25 @@
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "crypto"
+    "segment": "crypto",
+    "exclude_categories": [
+      "coins",
+      "stocks",
+      "munze",
+      "コイン",
+      "криптовалюты",
+      "코인",
+      "coin",
+      "monete",
+      "عملات",
+      "moedas",
+      "ty_gia",
+      "waluty",
+      "數字貨幣",
+      "monedas",
+      "categories",
+      "etfs",
+      "exchanges"
+    ]
   }
 ]
