@@ -5,7 +5,7 @@ import os
 import sqlite3
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlparse, parse_qs, urlencode, unquote
 
 UNRELIABLE_RATIO = 0.25
@@ -68,7 +68,10 @@ def render(qs):
     site = qs.get("site", [""])[0]
     cat = qs.get("cat", [""])[0]
     q = qs.get("q", [""])[0]
-    new_only = ONLINE or qs.get("new", ["1"])[0] == "1"  # online copy only holds new pages
+    show = qs.get("show", [""])[0] or ("all" if qs.get("new", ["1"])[0] == "0" else "7d")
+    show = show if show in ("7d", "all") else "7d"
+    new_only = show == "7d"
+    order = "old" if qs.get("order", [""])[0] == "old" else "new"
     try:
         pg = max(1, int(qs.get("p", ["1"])[0]))
     except ValueError:
@@ -96,8 +99,11 @@ def render(qs):
     seg_args = list(seg_sites or [])
     seg_cond = f" AND site IN ({seg_ph})" if seg_sites is not None else ""
     ph = ",".join("?" * len(reliable)) or "''"
-    new_cond = f"((baseline=0{seg_cond}) OR (went_live LIKE ? AND site IN ({ph})))"
-    new_args = [*seg_args, like, *reliable]
+    # "New" = detected by the watcher in the last 7 days, or dated in the last 7 days (trustworthy sitemaps only)
+    days = [(date.today() - timedelta(days=i)).isoformat() for i in range(7)]
+    rx = "(" + " OR ".join(["went_live LIKE ?"] * 7) + ")"
+    new_cond = f"((baseline=0 AND first_seen >= ?{seg_cond}) OR ({rx} AND site IN ({ph})))"
+    new_args = [days[-1], *seg_args, *[d + "%" for d in days], *reliable]
 
     where, args = [], []
     if site:
@@ -115,7 +121,7 @@ def render(qs):
     pages_n = max(1, -(-matched // LIMIT))
     pg = min(pg, pages_n)
     rows = query(f"SELECT site,title,url,went_live,went_live_source,first_seen FROM pages {w} "
-                 f"ORDER BY COALESCE(went_live, first_seen) DESC LIMIT {LIMIT} OFFSET {(pg - 1) * LIMIT}", args)
+                 f"ORDER BY (went_live IS NULL), went_live {'ASC' if order == 'old' else 'DESC'}, first_seen {'ASC' if order == 'old' else 'DESC'} LIMIT {LIMIT} OFFSET {(pg - 1) * LIMIT}", args)
     sites = sorted(all_sites if seg_sites is None else seg_sites)
     sw0 = f" WHERE site IN ({seg_ph})" if seg_sites is not None else ""
     if ONLINE:
@@ -124,7 +130,7 @@ def render(qs):
         total = query(f"SELECT count(*) FROM pages{sw0}", seg_args)[0][0]
     new = query(f"SELECT count(*) FROM pages WHERE {new_cond}", new_args)[0][0]
     live_today = query(f"SELECT count(*) FROM pages WHERE went_live LIKE ? AND site IN ({ph})", [like, *reliable])[0][0]
-    base_qs = urlencode({"seg": seg, "site": site, "cat": cat, "q": q, "new": "1" if new_only else "0"})
+    base_qs = urlencode({"seg": seg, "site": site, "cat": cat, "q": q, "show": show, "order": order})
     seg_opts = "".join(f'<option value="{k}"{" selected" if k == seg else ""}>{lbl}</option>' for k, lbl in SEGMENTS)
     seg_html = f'<a href="/"{"" if seg_sites is not None else " class=on"}>All</a>' + "".join(
         f'<a href="/?seg={k}"{" class=on" if k == seg else ""}>{lbl} <small>{sum(1 for v in SEGMENT.values() if v == k)} sites</small></a>'
@@ -150,7 +156,7 @@ def render(qs):
     mx = max([r[2] for r in summ] or [1])
     summ_html = "".join(
         f'<a class="sum{" on" if (s == site and c == cat) else ""}" style="--w:{max(6, n * 100 // mx)}%;--h:{hue(s)}" '
-        f'href="/?{urlencode({"seg": seg, "site": s, "cat": c or "", "new": 1})}"><i class=dot></i>'
+        f'href="/?{urlencode({"seg": seg, "site": s, "cat": c or "", "show": "7d"})}"><i class=dot></i>'
         f'<span class=lbl>{html.escape((c or "(none)") if site else f"{s} / {c}")}'
         f'<small>latest {html.escape((lw or "—")[:10])}</small></span><b>{n:,}</b></a>'
         for s, c, n, lw in summ) or "<span class=muted>Nothing new yet.</span>"
@@ -161,6 +167,8 @@ def render(qs):
         prev = f'<a href="/?{base_qs}&p={pg - 1}">&larr; Prev</a>' if pg > 1 else ""
         nxt = f'<a href="/?{base_qs}&p={pg + 1}">Next &rarr;</a>' if pg < pages_n else ""
         nav = f"<footer>{prev} &nbsp; Page {pg} of {pages_n} &nbsp; {nxt}</footer>"
+    online_note = ("<footer>Online view: the last 7 days of pages plus everything detected since tracking began. "
+                   "Older existing pages are tracked only as hashes, so they are not listed here.</footer>") if ONLINE else ""
     note = (f"<footer>Not counted as 'live today' (their sitemaps date nearly every page as today, so it isn't a launch signal): "
             f"{', '.join(unreliable)}. New URLs on these sites are still caught.</footer>") if unreliable else ""
     e = html.escape
@@ -250,11 +258,11 @@ footer{{color:var(--muted);font-size:12.5px;margin-top:16px;text-align:center}}
 footer a{{display:inline-block;padding:6px 14px;border:1px solid var(--line);border-radius:10px;color:var(--accent);text-decoration:none;font-weight:700;background:var(--card)}}
 </style></head><body><div class=wrap>
 <header class=hero><div class=logo>🚀</div><div><h1>Launch Watcher</h1><div class=sub>New pages across {len(sites)} competitor sites, with go-live dates</div></div><div class=live><i></i>Watching {len(sites)} sites &middot; {today}</div></header>
-<div class=layout><aside><div class=card style="padding:14px 16px"><div class=sub style="margin-bottom:10px;font-weight:600">What's new, by category{f' · {e(site)}' if site else ''} <span class=muted style="font-weight:400">(click to filter)</span></div><div class=sums>{summ_html}</div></div></aside><main>
+<div class=layout><aside><div class=card style="padding:14px 16px"><div class=sub style="margin-bottom:10px;font-weight:600">What's new (last 7 days), by category{f' · {e(site)}' if site else ''} <span class=muted style="font-weight:400">(click to filter)</span></div><div class=sums>{summ_html}</div></div></aside><main>
 <div class=seg>{seg_html}</div>
 <div class=stats>
 <div class=stat><b>{total:,}</b><span>Pages tracked</span></div>
-<div class=stat><b>{new or 0:,}</b><span>New (incl. live today)</span></div>
+<div class=stat><b>{new or 0:,}</b><span>New &middot; last 7 days</span></div>
 <div class=stat><b>{live_today:,}</b><span>Live today ({today})</span></div>
 <div class=stat><b>{len(sites)}</b><span>Sites watched</span></div>
 </div>
@@ -263,10 +271,11 @@ footer a{{display:inline-block;padding:6px 14px;border:1px solid var(--line);bor
 <label class=f><span>Site</span><select name=site onchange="this.form.cat.value='';this.form.submit()"><option value=''>All sites</option>{opts}</select></label>
 <label class="f grow"><span>Category</span><select name=cat onchange="this.form.submit()"><option value=''>All categories</option>{cat_opts}</select></label>
 <label class="f grow2"><span>Search</span><input name=q placeholder="Search title or URL…" value="{e(q)}"></label>
-<label class=f><span>Show</span><select name=new><option value=1{' selected' if new_only else ''}>New only</option>{'' if ONLINE else "<option value=0" + ('' if new_only else ' selected') + ">All pages</option>"}</select></label>
+<label class=f><span>Show</span><select name=show onchange="this.form.submit()"><option value=7d{' selected' if show == '7d' else ''}>New &middot; last 7 days</option><option value=all{' selected' if show == 'all' else ''}>{'Everything stored' if ONLINE else 'All pages'}</option></select></label>
+<label class=f><span>Sort</span><select name=order onchange="this.form.submit()"><option value=new{' selected' if order == 'new' else ''}>Newest first</option><option value=old{' selected' if order == 'old' else ''}>Oldest first</option></select></label>
 <button>Filter</button></form>
 <div class=card><table><thead><tr><th>Site<th>Page<th>Went live<th>First seen (UTC)</tr></thead><tbody>{body}</tbody></table></div>
-<footer><b>{matched:,}</b> matching pages &middot; {LIMIT} per page, newest first</footer>{nav}{note}
+<footer><b>{matched:,}</b> matching pages &middot; {LIMIT} per page, newest first</footer>{nav}{note}{online_note}
 </main></div></div></body></html>"""
 
 

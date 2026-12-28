@@ -12,6 +12,7 @@ How "went live" is decided (best evidence first):
     4. The moment this tool first saw the page (detected_at)
 """
 import argparse
+from email.utils import parsedate_to_datetime
 import gzip
 import json
 import os
@@ -181,7 +182,11 @@ def went_live(meta, sitemap_lastmod, detected_at):
     if sitemap_lastmod:
         return sitemap_lastmod, "sitemap lastmod"
     if meta.get("http_last_modified"):
-        return meta["http_last_modified"], "HTTP Last-Modified"
+        try:
+            iso = parsedate_to_datetime(meta["http_last_modified"]).astimezone(timezone.utc).isoformat(timespec="seconds")
+        except (TypeError, ValueError):
+            iso = meta["http_last_modified"]
+        return iso, "HTTP Last-Modified"
     return detected_at, "first detected by watcher"
 
 
