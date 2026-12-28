@@ -1,0 +1,152 @@
+[
+  {
+    "name": "wazirx.com",
+    "url": "https://wazirx.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "coindcx.com",
+    "url": "https://coindcx.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "coinswitch.co",
+    "url": "https://coinswitch.co",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "coinbase.com",
+    "url": "https://coinbase.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "zebpay.com",
+    "url": "https://zebpay.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "groww.in",
+    "url": "https://groww.in",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "5paisa.com",
+    "url": "https://5paisa.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "lemonn.co.in",
+    "url": "https://lemonn.co.in",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "phonepeinvest.com",
+    "url": "https://phonepeinvest.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "dhan.co",
+    "url": "https://dhan.co",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "sahi.com",
+    "url": "https://sahi.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "paytmmoney.com",
+    "url": "https://paytmmoney.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "upstox.com",
+    "url": "https://upstox.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "angelone.in",
+    "url": "https://angelone.in",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  },
+  {
+    "name": "zerodha.com",
+    "url": "https://zerodha.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2
+  }
+]

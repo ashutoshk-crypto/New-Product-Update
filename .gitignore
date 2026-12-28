@@ -1,0 +1,7 @@
+watcher.db
+watcher.db-*
+*.log
+launches.jsonl
+__pycache__/
+*.pyc
+.DS_Store
