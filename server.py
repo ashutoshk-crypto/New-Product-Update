@@ -125,6 +125,7 @@ def render(qs):
     new = query(f"SELECT count(*) FROM pages WHERE {new_cond}", new_args)[0][0]
     live_today = query(f"SELECT count(*) FROM pages WHERE went_live LIKE ? AND site IN ({ph})", [like, *reliable])[0][0]
     base_qs = urlencode({"seg": seg, "site": site, "cat": cat, "q": q, "new": "1" if new_only else "0"})
+    seg_opts = "".join(f'<option value="{k}"{" selected" if k == seg else ""}>{lbl}</option>' for k, lbl in SEGMENTS)
     seg_html = f'<a href="/"{"" if seg_sites is not None else " class=on"}>All</a>' + "".join(
         f'<a href="/?seg={k}"{" class=on" if k == seg else ""}>{lbl} <small>{sum(1 for v in SEGMENT.values() if v == k)} sites</small></a>'
         for k, lbl in SEGMENTS)
@@ -202,11 +203,14 @@ h1{{font-size:32px;line-height:1.1;margin:0;letter-spacing:-.8px;font-weight:800
 .stat b{{display:block;font-size:34px;line-height:1.1;letter-spacing:-1px;font-weight:800}}
 .stat span{{color:var(--muted);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}}
 .stat:nth-child(1) span::before{{content:"📄  "}}.stat:nth-child(2) span::before{{content:"✨  "}}.stat:nth-child(3) span::before{{content:"🟢  "}}.stat:nth-child(4) span::before{{content:"🌐  "}}
-form{{display:flex;flex-wrap:wrap;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:20px;box-shadow:var(--shadow)}}
-input,select{{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font:inherit;outline:none;transition:.15s}}
-input{{flex:1;min-width:220px}}
+form{{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:20px;box-shadow:var(--shadow)}}
+label.f{{display:flex;flex-direction:column;gap:5px;flex:0 0 auto;min-width:150px}}
+label.f.grow{{flex:1 1 200px}}label.f.grow2{{flex:2 1 240px}}
+label.f>span{{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}}
+input,select{{width:100%;height:44px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:0 14px;font:inherit;font-size:14px;outline:none;transition:.15s}}
+select{{appearance:none;-webkit-appearance:none;padding-right:38px;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%238d94a8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}}
 input:focus,select:focus{{border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}}
-button{{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:0;border-radius:12px;padding:10px 26px;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 8px 18px -8px var(--accent);transition:.15s}}
+button{{height:44px;background:linear-gradient(135deg,#5b5bf0,#7c3aed);color:#fff;border:0;border-radius:12px;padding:0 30px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 8px 18px -8px #5b5bf0;transition:.15s}}
 button:hover{{transform:translateY(-1px)}}
 .card{{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow-x:auto}}
 table{{width:100%;border-collapse:collapse;table-layout:fixed}}
@@ -254,10 +258,12 @@ footer a{{display:inline-block;padding:6px 14px;border:1px solid var(--line);bor
 <div class=stat><b>{live_today:,}</b><span>Live today ({today})</span></div>
 <div class=stat><b>{len(sites)}</b><span>Sites watched</span></div>
 </div>
-<form><input type=hidden name=seg value="{e(seg)}"><select name=site onchange="this.form.cat.value='';this.form.submit()"><option value=''>All sites</option>{opts}</select>
-<select name=cat onchange="this.form.submit()"><option value=''>All categories</option>{cat_opts}</select>
-<input name=q placeholder="Search title or URL…" value="{e(q)}">
-<select name=new><option value=1{' selected' if new_only else ''}>New only</option>{'' if ONLINE else "<option value=0" + ('' if new_only else ' selected') + ">All pages</option>"}</select>
+<form>
+<label class=f><span>Domain</span><select name=seg onchange="this.form.site.value='';this.form.cat.value='';this.form.submit()"><option value=''>All domains</option>{seg_opts}</select></label>
+<label class=f><span>Site</span><select name=site onchange="this.form.cat.value='';this.form.submit()"><option value=''>All sites</option>{opts}</select></label>
+<label class="f grow"><span>Category</span><select name=cat onchange="this.form.submit()"><option value=''>All categories</option>{cat_opts}</select></label>
+<label class="f grow2"><span>Search</span><input name=q placeholder="Search title or URL…" value="{e(q)}"></label>
+<label class=f><span>Show</span><select name=new><option value=1{' selected' if new_only else ''}>New only</option>{'' if ONLINE else "<option value=0" + ('' if new_only else ' selected') + ">All pages</option>"}</select></label>
 <button>Filter</button></form>
 <div class=card><table><thead><tr><th>Site<th>Page<th>Went live<th>First seen (UTC)</tr></thead><tbody>{body}</tbody></table></div>
 <footer><b>{matched:,}</b> matching pages &middot; {LIMIT} per page, newest first</footer>{nav}{note}
