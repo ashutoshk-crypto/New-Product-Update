@@ -2,7 +2,7 @@
 """Launch watcher: detect new pages on websites and record when they went live.
 
 Usage:
-    python3 watcher.py run [--config sites.json] [--db watcher.db]
+    python3 watcher.py run [--config sites.json]   (needs DATABASE_URL: Neon Postgres)
     python3 watcher.py history [--limit 50] [--site NAME]
 
 How "went live" is decided (best evidence first):
@@ -16,19 +16,22 @@ import gzip
 import json
 import os
 import re
-import sqlite3
+import hashlib
 import subprocess
 import sys
 from collections import deque
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urljoin, urlparse, urldefrag, parse_qsl, urlencode, unquote
 import xml.etree.ElementTree as ET
 
+import psycopg
 import requests
 from bs4 import BeautifulSoup
 
 UA = "LaunchWatcher/1.0 (+personal monitoring script)"
 TIMEOUT = 20
+UNRELIABLE_RATIO = 0.25  # site is "unreliable" if >25% of its sitemap dates are today
+RECENT_DAYS = 7
 TRACKING = {"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -195,20 +198,52 @@ def category_of(url):
     return seg[0][:40] if seg else "(home)"
 
 
-def open_db(path):
-    db = sqlite3.connect(path)
-    db.execute("""CREATE TABLE IF NOT EXISTS pages (
-        url TEXT PRIMARY KEY, site TEXT NOT NULL, title TEXT,
-        first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
-        sitemap_lastmod TEXT, went_live TEXT, went_live_source TEXT,
-        baseline INTEGER NOT NULL DEFAULT 0, category TEXT)""")
-    if "category" not in [r[1] for r in db.execute("PRAGMA table_info(pages)")]:
-        db.execute("ALTER TABLE pages ADD COLUMN category TEXT")
-    db.create_function("category_of", 1, category_of)
-    db.execute("UPDATE pages SET category=category_of(url) WHERE category IS NULL")
-    db.execute("CREATE INDEX IF NOT EXISTS idx_site_cat ON pages(site, category)")
-    db.commit()
-    return db
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS pages (
+    url TEXT PRIMARY KEY, site TEXT NOT NULL, title TEXT, first_seen TEXT NOT NULL,
+    went_live TEXT, went_live_source TEXT, baseline INTEGER NOT NULL, category TEXT);
+CREATE INDEX IF NOT EXISTS pages_site_cat ON pages (site, category);
+CREATE TABLE IF NOT EXISTS site_stats (
+    site TEXT PRIMARY KEY, total BIGINT NOT NULL, today_count BIGINT NOT NULL,
+    unreliable BOOLEAN NOT NULL, synced_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS category_counts (
+    site TEXT NOT NULL, category TEXT NOT NULL, n BIGINT NOT NULL, PRIMARY KEY (site, category));
+CREATE TABLE IF NOT EXISTS seen (h BIGINT PRIMARY KEY);
+"""
+
+
+def url_hash(url):
+    """64-bit hash of a URL. The 'seen' table stores only these, which keeps millions of URLs small."""
+    return int.from_bytes(hashlib.blake2b(url.encode(), digest_size=8).digest(), "big", signed=True)
+
+
+def database_url():
+    url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+    if url:
+        return url
+    env = os.path.join(HERE, ".env.local")
+    if os.path.exists(env):
+        for line in open(env):
+            if line.startswith("DATABASE_URL="):
+                return line.split("=", 1)[1].strip().strip('"')
+    sys.exit("DATABASE_URL not set (locally: `vercel env pull .env.local --yes`).")
+
+
+def connect():
+    pg = psycopg.connect(database_url(), keepalives=1, keepalives_idle=30)
+    pg.execute(SCHEMA)
+    pg.commit()
+    return pg
+
+
+def known_hashes(pg, hashes):
+    """Subset of `hashes` already in the seen table (queried in batches)."""
+    known, hashes = set(), list(hashes)
+    with pg.cursor() as cur:
+        for i in range(0, len(hashes), 50000):
+            cur.execute("SELECT h FROM seen WHERE h = ANY(%s)", (hashes[i:i + 50000],))
+            known.update(r[0] for r in cur.fetchall())
+    return known
 
 
 # ---------- reporting ----------
@@ -247,51 +282,71 @@ def print_pages(pages):
 
 # ---------- commands ----------
 
-def cmd_run(args):
-    with open(args.config) as f:
-        sites = json.load(f)
-    db = open_db(args.db)
-    all_new = []
-    for site in sites:
-        name = site["name"]
-        print(f"\n== {name} ({site['url']})")
-        found = discover(site)
-        if not found:
-            print("  nothing discovered (site blocked, empty, or filters too strict) - skipping")
-            continue
-        known = {r[0] for r in db.execute("SELECT url FROM pages WHERE site=?", (name,))}
-        baseline = not known
-        detected = now_iso()
-        new = []
-        for url, lastmod in found.items():
-            if url in known:
-                db.execute("UPDATE pages SET last_seen=? WHERE url=?", (detected, url))
-                continue
+def process_site(pg, site, found, all_new):
+    name = site["name"]
+    today = date.today()
+    detected = now_iso()
+    with pg.cursor() as cur:
+        cur.execute("SELECT total FROM site_stats WHERE site=%s", (name,))
+        row = cur.fetchone()
+        baseline = row is None
+        prev_total = row[0] if row else 0
+        by_hash = {url_hash(u): u for u in found}
+        known = known_hashes(pg, by_hash)
+        new_urls = [u for h, u in by_hash.items() if h not in known]
+        new, cat_inc = [], {}
+        for url in new_urls:
+            lastmod, cat = found[url], category_of(url)
+            cat_inc[cat] = cat_inc.get(cat, 0) + 1
             if baseline:
-                db.execute("INSERT INTO pages (url,site,title,first_seen,last_seen,sitemap_lastmod,went_live,went_live_source,baseline,category) "
-                           "VALUES (?,?,?,?,?,?,?,?,1,?)",
-                           (url, name, None, detected, detected, lastmod, lastmod, "sitemap lastmod" if lastmod else None, category_of(url)))
                 continue
             meta = page_meta(url)
             live, src = went_live(meta, lastmod, detected)
-            db.execute("INSERT INTO pages (url,site,title,first_seen,last_seen,sitemap_lastmod,went_live,went_live_source,baseline,category) "
-                       "VALUES (?,?,?,?,?,?,?,?,0,?)",
-                       (url, name, meta["title"], detected, detected, lastmod, live, src, category_of(url)))
+            cur.execute("INSERT INTO pages VALUES (%s,%s,%s,%s,%s,%s,0,%s) ON CONFLICT (url) DO NOTHING",
+                        (url, name, meta["title"], detected, live, src, cat))
             new.append({"site": name, "url": url, "title": meta["title"], "went_live": live,
                         "went_live_source": src, "detected_at": detected})
-        db.commit()
-        if baseline:
-            print(f"  first run: recorded {len(found)} existing pages as baseline (not reported)")
-        else:
-            print(f"  {len(found)} pages checked, {len(new)} new")
-            print_pages(new)
-        all_new += new
+        if new_urls:
+            with cur.copy("COPY seen (h) FROM STDIN") as cp:
+                for u in new_urls:
+                    cp.write_row((url_hash(u),))
+        for cat, n in cat_inc.items():
+            cur.execute("INSERT INTO category_counts VALUES (%s,%s,%s) ON CONFLICT (site, category) "
+                        "DO UPDATE SET n = category_counts.n + EXCLUDED.n", (name, cat, n))
+        # per-site stats + the rolling 7-day window of pages whose sitemap date is recent
+        today_n = sum(1 for lm in found.values() if lm and lm.startswith(today.isoformat()))
+        unreliable = bool(found) and today_n / len(found) > UNRELIABLE_RATIO
+        cur.execute("INSERT INTO site_stats VALUES (%s,%s,%s,%s,%s) ON CONFLICT (site) DO UPDATE SET "
+                    "total=EXCLUDED.total, today_count=EXCLUDED.today_count, unreliable=EXCLUDED.unreliable, "
+                    "synced_at=EXCLUDED.synced_at", (name, prev_total + len(new_urls), today_n, unreliable, detected))
+        recent_days = tuple((today - timedelta(days=i)).isoformat() for i in range(RECENT_DAYS))
+        recent = [] if unreliable else [(u, lm) for u, lm in found.items() if lm and lm.startswith(recent_days)]
+        for u, lm in recent:
+            cur.execute("INSERT INTO pages VALUES (%s,%s,NULL,%s,%s,'sitemap lastmod',1,%s) ON CONFLICT (url) DO NOTHING",
+                        (u, name, detected, lm, category_of(u)))
+        cur.execute("DELETE FROM pages WHERE site=%s AND baseline=1 AND url <> ALL(%s)", (name, [u for u, _ in recent]))
+    pg.commit()
+    if baseline:
+        print(f"  first run: recorded {len(found)} existing pages as baseline (not reported)")
+    else:
+        print(f"  {len(found)} pages checked, {len(new)} new")
+        print_pages(new)
+    all_new += new
+
+
+def cmd_run(args):
+    with open(args.config) as f:
+        sites = json.load(f)
+    all_new = []
+    for site in sites:
+        print(f"\n== {site['name']} ({site['url']})")
+        found = discover(site)  # network only; DB connection is opened afterwards
+        if not found:
+            print("  nothing discovered (site blocked, empty, or filters too strict) - skipping")
+            continue
+        with connect() as pg:
+            process_site(pg, site, found, all_new)
     notify(all_new)
-    try:  # push a slim copy to Neon for the online dashboard (skipped if not configured)
-        import sync_online
-        sync_online.sync(args.db)
-    except (Exception, SystemExit) as err:
-        print(f"Online sync skipped: {err}")
     print(f"\nDone. {len(all_new)} new page(s) across {len(sites)} site(s).")
 
 
@@ -299,11 +354,12 @@ def cmd_history(args):
     q = "SELECT site,title,url,went_live,went_live_source,first_seen FROM pages WHERE baseline=0"
     params = []
     if args.site:
-        q += " AND site=?"
+        q += " AND site=%s"
         params.append(args.site)
-    q += " ORDER BY first_seen DESC LIMIT ?"
+    q += " ORDER BY first_seen DESC LIMIT %s"
     params.append(args.limit)
-    rows = open_db(args.db).execute(q, params).fetchall()
+    with connect() as pg:
+        rows = pg.execute(q, params).fetchall()
     if not rows:
         print("No new pages recorded yet.")
     for site, title, url, live, src, seen in rows:
@@ -315,7 +371,6 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("run", cmd_run), ("history", cmd_history)):
         p = sub.add_parser(name)
-        p.add_argument("--db", default=os.path.join(HERE, "watcher.db"))
         if name == "run":
             p.add_argument("--config", default=os.path.join(HERE, "sites.json"))
         else:
