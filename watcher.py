@@ -236,7 +236,12 @@ def database_url():
 
 def connect():
     pg = psycopg.connect(database_url(), keepalives=1, keepalives_idle=30)
-    pg.execute(SCHEMA)
+    # Only run the DDL when tables are missing: CREATE INDEX IF NOT EXISTS still takes a table lock,
+    # which would make every new connection wait behind any run that has an open write transaction.
+    have = pg.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename "
+                      "IN ('pages','site_stats','category_counts','seen')").fetchone()[0]
+    if have < 4:
+        pg.execute(SCHEMA)
     pg.commit()
     return pg
 

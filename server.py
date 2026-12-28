@@ -86,9 +86,12 @@ def render(qs):
     else:
         for s, n, t in query("SELECT site, count(*), sum(went_live LIKE ?) FROM pages GROUP BY site", (like,)):
             (unreliable if n and (t or 0) / n > UNRELIABLE_RATIO else reliable).append(s)
-    all_sites = reliable + unreliable
+    # only sites currently listed in sites.json (data for removed sites stays in the DB but is hidden)
+    all_sites = [s for s in reliable + unreliable if not SEGMENT or s in SEGMENT]
+    reliable = [s for s in reliable if s in all_sites]
+    unreliable = [s for s in unreliable if s in all_sites]
     seg = qs.get("seg", [""])[0]
-    seg_sites = None
+    seg_sites = list(all_sites)
     if seg in dict(SEGMENTS):
         seg_sites = [s for s in all_sites if SEGMENT.get(s) == seg]
         reliable = [s for s in reliable if s in seg_sites]
@@ -132,7 +135,7 @@ def render(qs):
     live_today = query(f"SELECT count(*) FROM pages WHERE went_live LIKE ? AND site IN ({ph})", [like, *reliable])[0][0]
     base_qs = urlencode({"seg": seg, "site": site, "cat": cat, "q": q, "show": show, "order": order})
     seg_opts = "".join(f'<option value="{k}"{" selected" if k == seg else ""}>{lbl}</option>' for k, lbl in SEGMENTS)
-    seg_html = f'<a href="/"{"" if seg_sites is not None else " class=on"}>All</a>' + "".join(
+    seg_html = f'<a href="/"{"" if seg else " class=on"}>All</a>' + "".join(
         f'<a href="/?seg={k}"{" class=on" if k == seg else ""}>{lbl} <small>{sum(1 for v in SEGMENT.values() if v == k)} sites</small></a>'
         for k, lbl in SEGMENTS)
     # category dropdown: categories of the selected site (or all sites), most pages first

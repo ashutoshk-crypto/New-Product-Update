@@ -1,16 +1,5 @@
 [
   {
-    "name": "wazirx.com",
-    "url": "https://wazirx.com",
-    "sitemap": null,
-    "include": [],
-    "exclude": [],
-    "crawl_fallback": true,
-    "max_pages": 300,
-    "crawl_depth": 2,
-    "segment": "crypto"
-  },
-  {
     "name": "coindcx.com",
     "url": "https://coindcx.com",
     "sitemap": null,
@@ -22,30 +11,8 @@
     "segment": "crypto"
   },
   {
-    "name": "coinswitch.co",
-    "url": "https://coinswitch.co",
-    "sitemap": null,
-    "include": [],
-    "exclude": [],
-    "crawl_fallback": true,
-    "max_pages": 300,
-    "crawl_depth": 2,
-    "segment": "crypto"
-  },
-  {
     "name": "coinbase.com",
     "url": "https://coinbase.com",
-    "sitemap": null,
-    "include": [],
-    "exclude": [],
-    "crawl_fallback": true,
-    "max_pages": 300,
-    "crawl_depth": 2,
-    "segment": "crypto"
-  },
-  {
-    "name": "zebpay.com",
-    "url": "https://zebpay.com",
     "sitemap": null,
     "include": [],
     "exclude": [],
@@ -77,28 +44,6 @@
     "segment": "stocks"
   },
   {
-    "name": "lemonn.co.in",
-    "url": "https://lemonn.co.in",
-    "sitemap": null,
-    "include": [],
-    "exclude": [],
-    "crawl_fallback": true,
-    "max_pages": 300,
-    "crawl_depth": 2,
-    "segment": "stocks"
-  },
-  {
-    "name": "phonepeinvest.com",
-    "url": "https://phonepeinvest.com",
-    "sitemap": null,
-    "include": [],
-    "exclude": [],
-    "crawl_fallback": true,
-    "max_pages": 300,
-    "crawl_depth": 2,
-    "segment": "stocks"
-  },
-  {
     "name": "dhan.co",
     "url": "https://dhan.co",
     "sitemap": null,
@@ -112,17 +57,6 @@
   {
     "name": "sahi.com",
     "url": "https://sahi.com",
-    "sitemap": null,
-    "include": [],
-    "exclude": [],
-    "crawl_fallback": true,
-    "max_pages": 300,
-    "crawl_depth": 2,
-    "segment": "stocks"
-  },
-  {
-    "name": "paytmmoney.com",
-    "url": "https://paytmmoney.com",
     "sitemap": null,
     "include": [],
     "exclude": [],
@@ -154,14 +88,25 @@
     "segment": "stocks"
   },
   {
-    "name": "zerodha.com",
-    "url": "https://zerodha.com",
+    "name": "binance.com",
+    "url": "https://www.binance.com",
     "sitemap": null,
     "include": [],
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
     "crawl_depth": 2,
-    "segment": "stocks"
+    "segment": "crypto"
+  },
+  {
+    "name": "coingecko.com",
+    "url": "https://www.coingecko.com",
+    "sitemap": null,
+    "include": [],
+    "exclude": [],
+    "crawl_fallback": true,
+    "max_pages": 300,
+    "crawl_depth": 2,
+    "segment": "crypto"
   }
 ]
