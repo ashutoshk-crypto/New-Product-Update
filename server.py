@@ -199,7 +199,7 @@ def safe_render(qs):
                 f"<p style='color:#888;font-size:13px'>{msg}</p></body>").encode()
 
 
-class H(BaseHTTPRequestHandler):
+class handler(BaseHTTPRequestHandler):  # name required by Vercel's Python runtime
     def do_GET(self):
         u = urlparse(self.path)
         if u.path != "/":
@@ -215,8 +215,6 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
-handler = H  # entrypoint for Vercel's Python runtime
-
 if __name__ == "__main__":
     print(f"Serving on http://localhost:{PORT}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
