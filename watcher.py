@@ -287,6 +287,11 @@ def cmd_run(args):
             print_pages(new)
         all_new += new
     notify(all_new)
+    try:  # push a slim copy to Neon for the online dashboard (skipped if not configured)
+        import sync_online
+        sync_online.sync(args.db)
+    except (Exception, SystemExit) as err:
+        print(f"Online sync skipped: {err}")
     print(f"\nDone. {len(all_new)} new page(s) across {len(sites)} site(s).")
 
 

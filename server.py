@@ -20,7 +20,17 @@ def hue(s):
     return sum(ord(ch) for ch in s) * 37 % 360
 
 
+# Online (Vercel): DATABASE_URL points at Neon, which holds a slim copy pushed by sync_online.py.
+# Local: no DATABASE_URL in the environment, so the full watcher.db is read directly.
+PG_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+ONLINE = bool(PG_URL) and not os.environ.get("USE_LOCAL_DB")
+
+
 def query(sql, args=()):
+    if ONLINE:
+        import psycopg
+        with psycopg.connect(PG_URL, connect_timeout=10) as con:
+            return con.execute(sql.replace("?", "%s"), list(args)).fetchall()
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     try:
         return con.execute(sql, args).fetchall()
@@ -32,7 +42,7 @@ def render(qs):
     site = qs.get("site", [""])[0]
     cat = qs.get("cat", [""])[0]
     q = qs.get("q", [""])[0]
-    new_only = qs.get("new", ["1"])[0] == "1"
+    new_only = ONLINE or qs.get("new", ["1"])[0] == "1"  # online copy only holds new pages
     try:
         pg = max(1, int(qs.get("p", ["1"])[0]))
     except ValueError:
@@ -41,8 +51,12 @@ def render(qs):
     like = today + "%"
     # Sites whose sitemap stamps most pages with today's date are not a real "went live today" signal.
     reliable, unreliable = [], []
-    for s, n, t in query("SELECT site, count(*), sum(went_live LIKE ?) FROM pages GROUP BY site", (like,)):
-        (unreliable if n and (t or 0) / n > UNRELIABLE_RATIO else reliable).append(s)
+    if ONLINE:
+        for s, bad in query("SELECT site, unreliable FROM site_stats"):
+            (unreliable if bad else reliable).append(s)
+    else:
+        for s, n, t in query("SELECT site, count(*), sum(went_live LIKE ?) FROM pages GROUP BY site", (like,)):
+            (unreliable if n and (t or 0) / n > UNRELIABLE_RATIO else reliable).append(s)
     ph = ",".join("?" * len(reliable)) or "''"
     new_cond = f"(baseline=0 OR (went_live LIKE ? AND site IN ({ph})))"
     new_args = [like, *reliable]
@@ -62,14 +76,22 @@ def render(qs):
     pg = min(pg, pages_n)
     rows = query(f"SELECT site,title,url,went_live,went_live_source,first_seen FROM pages {w} "
                  f"ORDER BY COALESCE(went_live, first_seen) DESC LIMIT {LIMIT} OFFSET {(pg - 1) * LIMIT}", args)
-    sites = [r[0] for r in query("SELECT DISTINCT site FROM pages ORDER BY 1")]
-    total = query("SELECT count(*) FROM pages")[0][0]
+    if ONLINE:
+        sites = [r[0] for r in query("SELECT site FROM site_stats ORDER BY 1")]
+        total = int(query("SELECT coalesce(sum(total),0) FROM site_stats")[0][0])
+    else:
+        sites = [r[0] for r in query("SELECT DISTINCT site FROM pages ORDER BY 1")]
+        total = query("SELECT count(*) FROM pages")[0][0]
     new = query(f"SELECT count(*) FROM pages WHERE {new_cond}", new_args)[0][0]
     live_today = query(f"SELECT count(*) FROM pages WHERE went_live LIKE ? AND site IN ({ph})", [like, *reliable])[0][0]
     base_qs = urlencode({"site": site, "cat": cat, "q": q, "new": "1" if new_only else "0"})
     # category dropdown: categories of the selected site (or all sites), most pages first
     cw, ca = ("WHERE site=?", [site]) if site else ("", [])
-    cats = query(f"SELECT category, count(*) c FROM pages {cw} GROUP BY category ORDER BY c DESC LIMIT 300", ca)
+    if ONLINE:
+        cats = query(f"SELECT category, sum(n) c FROM category_counts {cw} GROUP BY category ORDER BY c DESC LIMIT 300", ca)
+        cats = [(c, int(n)) for c, n in cats]
+    else:
+        cats = query(f"SELECT category, count(*) c FROM pages {cw} GROUP BY category ORDER BY c DESC LIMIT 300", ca)
     if cat and cat not in [c for c, _ in cats]:
         cats.append((cat, 0))
     # category-wise summary of what is new (respects the site filter)
@@ -178,7 +200,7 @@ footer a{{display:inline-block;padding:6px 14px;border:1px solid var(--line);bor
 <form><select name=site onchange="this.form.cat.value='';this.form.submit()"><option value=''>All sites</option>{opts}</select>
 <select name=cat onchange="this.form.submit()"><option value=''>All categories</option>{cat_opts}</select>
 <input name=q placeholder="Search title or URL…" value="{e(q)}">
-<select name=new><option value=1{' selected' if new_only else ''}>New only</option><option value=0{'' if new_only else ' selected'}>All pages</option></select>
+<select name=new><option value=1{' selected' if new_only else ''}>New only</option>{'' if ONLINE else "<option value=0" + ('' if new_only else ' selected') + ">All pages</option>"}</select>
 <button>Filter</button></form>
 <div class=card><table><thead><tr><th>Site<th>Page<th>Went live<th>First seen (UTC)</tr></thead><tbody>{body}</tbody></table></div>
 <footer><b>{matched:,}</b> matching pages &middot; {LIMIT} per page, newest first</footer>{nav}{note}
@@ -189,7 +211,7 @@ def safe_render(qs):
     """render(), but show a friendly page if watcher.db is missing (e.g. on Vercel)."""
     try:
         return render(qs).encode()
-    except sqlite3.Error as err:
+    except Exception as err:  # sqlite3.Error / psycopg.Error / missing driver
         msg = html.escape(str(err))
         return (f"<!doctype html><meta charset=utf-8><title>Launch Watcher</title>"
                 f"<body style='font:16px system-ui;max-width:640px;margin:15vh auto;padding:0 20px'>"
