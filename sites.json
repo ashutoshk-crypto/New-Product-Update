@@ -7,7 +7,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "crypto"
   },
   {
     "name": "coindcx.com",
@@ -17,7 +18,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "crypto"
   },
   {
     "name": "coinswitch.co",
@@ -27,7 +29,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "crypto"
   },
   {
     "name": "coinbase.com",
@@ -37,7 +40,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "crypto"
   },
   {
     "name": "zebpay.com",
@@ -47,7 +51,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "crypto"
   },
   {
     "name": "groww.in",
@@ -57,7 +62,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "5paisa.com",
@@ -67,7 +73,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "lemonn.co.in",
@@ -77,7 +84,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "phonepeinvest.com",
@@ -87,7 +95,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "dhan.co",
@@ -97,7 +106,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "sahi.com",
@@ -107,7 +117,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "paytmmoney.com",
@@ -117,7 +128,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "upstox.com",
@@ -127,7 +139,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "angelone.in",
@@ -137,7 +150,8 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   },
   {
     "name": "zerodha.com",
@@ -147,6 +161,7 @@
     "exclude": [],
     "crawl_fallback": true,
     "max_pages": 300,
-    "crawl_depth": 2
+    "crawl_depth": 2,
+    "segment": "stocks"
   }
 ]

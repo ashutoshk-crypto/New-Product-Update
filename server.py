@@ -15,6 +15,32 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 LIMIT = 200
 
 
+def _load_segments():
+    """site name -> 'crypto' | 'stocks', from the "segment" field in sites.json."""
+    try:
+        import json
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sites.json")) as f:
+            return {s["name"]: s.get("segment") for s in json.load(f)}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+SEGMENT = _load_segments()
+SEGMENTS = [("crypto", "Crypto"), ("stocks", "Stocks")]
+
+
+def nice_title(url):
+    """Readable title from the URL slug, for pages we have no <title> for yet."""
+    import re
+    parts = [unquote(p) for p in urlparse(url).path.split("/") if p]
+    while len(parts) > 1 and re.fullmatch(r"(article|amp|index)?[-_]?\d*", parts[-1]):
+        parts.pop()
+    if not parts:
+        return urlparse(url).netloc
+    t = re.sub(r"[-_]+", " ", parts[-1]).strip()
+    return (t[:1].upper() + t[1:]) if t else url
+
+
 def hue(s):
     """Stable color hue per site name."""
     return sum(ord(ch) for ch in s) * 37 % 360
@@ -57,9 +83,21 @@ def render(qs):
     else:
         for s, n, t in query("SELECT site, count(*), sum(went_live LIKE ?) FROM pages GROUP BY site", (like,)):
             (unreliable if n and (t or 0) / n > UNRELIABLE_RATIO else reliable).append(s)
+    all_sites = reliable + unreliable
+    seg = qs.get("seg", [""])[0]
+    seg_sites = None
+    if seg in dict(SEGMENTS):
+        seg_sites = [s for s in all_sites if SEGMENT.get(s) == seg]
+        reliable = [s for s in reliable if s in seg_sites]
+        unreliable = [s for s in unreliable if s in seg_sites]
+        if site and site not in seg_sites:
+            site = ""
+    seg_ph = (",".join("?" * len(seg_sites)) or "''") if seg_sites is not None else ""
+    seg_args = list(seg_sites or [])
+    seg_cond = f" AND site IN ({seg_ph})" if seg_sites is not None else ""
     ph = ",".join("?" * len(reliable)) or "''"
-    new_cond = f"(baseline=0 OR (went_live LIKE ? AND site IN ({ph})))"
-    new_args = [like, *reliable]
+    new_cond = f"((baseline=0{seg_cond}) OR (went_live LIKE ? AND site IN ({ph})))"
+    new_args = [*seg_args, like, *reliable]
 
     where, args = [], []
     if site:
@@ -70,23 +108,33 @@ def render(qs):
         where.append("category=?"); args.append(cat)
     if new_only:
         where.append(new_cond); args += new_args
+    elif seg_sites is not None:
+        where.append(f"site IN ({seg_ph})"); args += seg_args
     w =("WHERE " + " AND ".join(where)) if where else ""
     matched = query(f"SELECT count(*) FROM pages {w}", args)[0][0]
     pages_n = max(1, -(-matched // LIMIT))
     pg = min(pg, pages_n)
     rows = query(f"SELECT site,title,url,went_live,went_live_source,first_seen FROM pages {w} "
                  f"ORDER BY COALESCE(went_live, first_seen) DESC LIMIT {LIMIT} OFFSET {(pg - 1) * LIMIT}", args)
+    sites = sorted(all_sites if seg_sites is None else seg_sites)
+    sw0 = f" WHERE site IN ({seg_ph})" if seg_sites is not None else ""
     if ONLINE:
-        sites = [r[0] for r in query("SELECT site FROM site_stats ORDER BY 1")]
-        total = int(query("SELECT coalesce(sum(total),0) FROM site_stats")[0][0])
+        total = int(query(f"SELECT coalesce(sum(total),0) FROM site_stats{sw0}", seg_args)[0][0])
     else:
-        sites = [r[0] for r in query("SELECT DISTINCT site FROM pages ORDER BY 1")]
-        total = query("SELECT count(*) FROM pages")[0][0]
+        total = query(f"SELECT count(*) FROM pages{sw0}", seg_args)[0][0]
     new = query(f"SELECT count(*) FROM pages WHERE {new_cond}", new_args)[0][0]
     live_today = query(f"SELECT count(*) FROM pages WHERE went_live LIKE ? AND site IN ({ph})", [like, *reliable])[0][0]
-    base_qs = urlencode({"site": site, "cat": cat, "q": q, "new": "1" if new_only else "0"})
+    base_qs = urlencode({"seg": seg, "site": site, "cat": cat, "q": q, "new": "1" if new_only else "0"})
+    seg_html = f'<a href="/"{"" if seg_sites is not None else " class=on"}>All</a>' + "".join(
+        f'<a href="/?seg={k}"{" class=on" if k == seg else ""}>{lbl} <small>{sum(1 for v in SEGMENT.values() if v == k)} sites</small></a>'
+        for k, lbl in SEGMENTS)
     # category dropdown: categories of the selected site (or all sites), most pages first
-    cw, ca = ("WHERE site=?", [site]) if site else ("", [])
+    if site:
+        cw, ca = "WHERE site=?", [site]
+    elif seg_sites is not None:
+        cw, ca = f"WHERE site IN ({seg_ph})", seg_args
+    else:
+        cw, ca = "", []
     if ONLINE:
         cats = query(f"SELECT category, sum(n) c FROM category_counts {cw} GROUP BY category ORDER BY c DESC LIMIT 300", ca)
         cats = [(c, int(n)) for c, n in cats]
@@ -101,7 +149,7 @@ def render(qs):
     mx = max([r[2] for r in summ] or [1])
     summ_html = "".join(
         f'<a class="sum{" on" if (s == site and c == cat) else ""}" style="--w:{max(6, n * 100 // mx)}%;--h:{hue(s)}" '
-        f'href="/?{urlencode({"site": s, "cat": c or "", "new": 1})}"><i class=dot></i>'
+        f'href="/?{urlencode({"seg": seg, "site": s, "cat": c or "", "new": 1})}"><i class=dot></i>'
         f'<span class=lbl>{html.escape((c or "(none)") if site else f"{s} / {c}")}'
         f'<small>latest {html.escape((lw or "—")[:10])}</small></span><b>{n:,}</b></a>'
         for s, c, n, lw in summ) or "<span class=muted>Nothing new yet.</span>"
@@ -118,7 +166,7 @@ def render(qs):
     opts = "".join(f'<option{" selected" if s == site else ""}>{e(s)}</option>' for s in sites)
     body = "".join(
         f"<tr><td><span class=chip style='--h:{hue(r[0])}'>{e(r[0])}</span></td>"
-        f"<td><a class=title href='{e(r[2])}' target=_blank>{e(r[1] or unquote(r[2]))}</a>"
+        f"<td><a class=title href='{e(r[2])}' target=_blank>{e(r[1] or nice_title(r[2]))}</a>"
         f"<div class=url>{e(unquote(r[2]))}</div></td>"
         f"<td>{e((r[3] or '—')[:10])}{'<div><span class=badge>LIVE TODAY</span></div>' if (r[3] or '').startswith(today) else ''}"
         f"<div class=src>{e(r[4] or '')}</div></td>"
@@ -143,7 +191,13 @@ h1{{font-size:32px;line-height:1.1;margin:0;letter-spacing:-.8px;font-weight:800
 @keyframes pulse{{70%{{box-shadow:0 0 0 9px rgba(74,222,128,0)}}100%{{box-shadow:0 0 0 0 rgba(74,222,128,0)}}}}
 .stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin-bottom:20px}}
 .stat{{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px 16px;box-shadow:var(--shadow)}}
-.stat::before{{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--c)}}
+.stat::before{{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--c)}}
+.seg{{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}}
+.seg a{{display:inline-flex;align-items:baseline;gap:8px;padding:9px 20px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);text-decoration:none;font-weight:700;box-shadow:var(--shadow);transition:.15s}}
+.seg a small{{color:var(--muted);font-weight:500;font-size:11px}}
+.seg a:hover{{border-color:var(--accent)}}
+.seg a.on{{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-color:transparent}}
+.seg a.on small{{color:rgba(255,255,255,.8)}}
 .stat:nth-child(1){{--c:#6366f1}}.stat:nth-child(2){{--c:#a855f7}}.stat:nth-child(3){{--c:#10b981}}.stat:nth-child(4){{--c:#f59e0b}}
 .stat b{{display:block;font-size:34px;line-height:1.1;letter-spacing:-1px;font-weight:800}}
 .stat span{{color:var(--muted);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}}
@@ -162,9 +216,10 @@ tr:last-child td{{border-bottom:0}}
 tbody tr:hover td{{background:var(--soft)}}
 tbody tr:hover td:first-child{{box-shadow:inset 4px 0 0 var(--accent)}}
 .chip{{display:inline-block;background:hsl(var(--h) 85% var(--chipbg));color:hsl(var(--h) 60% var(--chipfg));padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}}
-a.title{{color:var(--text);font-weight:700;font-size:15px;text-decoration:none;overflow-wrap:anywhere;word-break:break-all}}
+a.title{{color:var(--text);font-weight:700;font-size:15px;line-height:1.35;text-decoration:none;overflow-wrap:anywhere;word-break:break-all}}
 a.title:hover{{color:var(--accent)}}
-th:nth-child(1){{width:140px}}th:nth-child(3){{width:130px}}th:nth-child(4){{width:140px}}
+th:nth-child(1){{width:150px}}th:nth-child(3){{width:140px}}th:nth-child(4){{width:175px}}
+th{{white-space:nowrap}}td:nth-child(4){{white-space:nowrap}}
 td:nth-child(2){{overflow-wrap:anywhere}}
 td:nth-child(3){{white-space:nowrap;font-weight:600}}
 .url{{color:var(--muted);font-size:12px;word-break:break-all;max-width:620px;margin-top:2px}}
@@ -177,8 +232,9 @@ aside{{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;bo
 aside .card{{padding:18px!important}}
 aside .card>.sub{{font-size:15px;color:var(--text)}}
 .sums{{display:flex;flex-direction:column;gap:7px}}
-a.sum{{display:flex;align-items:center;gap:11px;padding:9px 13px;border:1px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;
- background:linear-gradient(90deg,hsl(var(--h) 80% 55% / var(--bar)) var(--w),transparent var(--w));transition:.15s}}
+a.sum{{position:relative;overflow:hidden;display:flex;align-items:center;gap:11px;padding:10px 13px 14px;border:1px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;
+ transition:.15s}}
+a.sum::after{{content:"";position:absolute;left:0;bottom:0;height:4px;width:var(--w);background:hsl(var(--h) 75% 55%);border-radius:0 4px 4px 0}}
 a.sum .dot{{flex:none;width:10px;height:10px;border-radius:50%;background:hsl(var(--h) 75% 55%)}}
 a.sum .lbl{{flex:1;min-width:0;font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 a.sum .lbl small{{display:block;font-weight:400;font-size:11px;color:var(--muted)}}
@@ -191,13 +247,14 @@ footer a{{display:inline-block;padding:6px 14px;border:1px solid var(--line);bor
 </style></head><body><div class=wrap>
 <header class=hero><div class=logo>🚀</div><div><h1>Launch Watcher</h1><div class=sub>New pages across {len(sites)} competitor sites, with go-live dates</div></div><div class=live><i></i>Watching {len(sites)} sites &middot; {today}</div></header>
 <div class=layout><aside><div class=card style="padding:14px 16px"><div class=sub style="margin-bottom:10px;font-weight:600">What's new, by category{f' · {e(site)}' if site else ''} <span class=muted style="font-weight:400">(click to filter)</span></div><div class=sums>{summ_html}</div></div></aside><main>
+<div class=seg>{seg_html}</div>
 <div class=stats>
 <div class=stat><b>{total:,}</b><span>Pages tracked</span></div>
 <div class=stat><b>{new or 0:,}</b><span>New (incl. live today)</span></div>
 <div class=stat><b>{live_today:,}</b><span>Live today ({today})</span></div>
 <div class=stat><b>{len(sites)}</b><span>Sites watched</span></div>
 </div>
-<form><select name=site onchange="this.form.cat.value='';this.form.submit()"><option value=''>All sites</option>{opts}</select>
+<form><input type=hidden name=seg value="{e(seg)}"><select name=site onchange="this.form.cat.value='';this.form.submit()"><option value=''>All sites</option>{opts}</select>
 <select name=cat onchange="this.form.submit()"><option value=''>All categories</option>{cat_opts}</select>
 <input name=q placeholder="Search title or URL…" value="{e(q)}">
 <select name=new><option value=1{' selected' if new_only else ''}>New only</option>{'' if ONLINE else "<option value=0" + ('' if new_only else ' selected') + ">All pages</option>"}</select>
