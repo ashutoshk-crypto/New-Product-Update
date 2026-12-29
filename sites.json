@@ -23,7 +23,11 @@
     "exclude_categories": [
       "converter",
       "stock",
-      "price-prediction"
+      "price-prediction",
+      "price",
+      "how-to-buy",
+      "predictions",
+      "futures"
     ]
   },
   {

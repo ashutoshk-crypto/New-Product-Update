@@ -20,7 +20,9 @@ import re
 import hashlib
 import subprocess
 import sys
+import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urljoin, urlparse, urldefrag, parse_qsl, urlencode, unquote
 import xml.etree.ElementTree as ET
@@ -45,12 +47,22 @@ def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def get(url):
-    try:
-        return session.get(url, timeout=TIMEOUT)
-    except requests.RequestException as e:
-        print(f"  ! fetch failed {url}: {e}", file=sys.stderr)
-        return None
+def get(url, retries=3):
+    """GET with retries: timeouts, 429 and 5xx are retried with a growing pause (big sites rate-limit sitemap crawls)."""
+    for i in range(retries):
+        last = i == retries - 1
+        try:
+            r = session.get(url, timeout=TIMEOUT)
+        except requests.RequestException as e:
+            if last:
+                print(f"  ! fetch failed {url}: {e}", file=sys.stderr)
+                return None
+            time.sleep(2 * (i + 1))
+            continue
+        if r.status_code in (429, 500, 502, 503, 504) and not last:
+            time.sleep((10 if r.status_code == 429 else 2) * (i + 1))
+            continue
+        return r
 
 
 def normalize(url):
@@ -70,6 +82,8 @@ def parse_sitemap(url, depth=0, seen=None):
     seen.add(url)
     r = get(url)
     if r is None or r.status_code != 200:
+        if r is not None:
+            print(f"  ! sitemap HTTP {r.status_code}: {url}", file=sys.stderr)
         return {}
     data = r.content
     if data[:2] == b"\x1f\x8b":
@@ -152,7 +166,7 @@ def discover(site):
 # ---------- page metadata ----------
 
 def page_meta(url):
-    r = get(url)
+    r = get(url, retries=1)  # no retries: one slow page must not stall the whole run
     meta = {"title": None, "published": None, "http_last_modified": None}
     if r is None or r.status_code != 200:
         return meta
@@ -295,53 +309,67 @@ def print_pages(pages):
 
 # ---------- commands ----------
 
-def process_site(pg, site, found, all_new):
+META_LIMIT = 500  # fetch <title>/publish date for at most this many new pages per site per run
+
+
+def process_site(site, found, all_new):
     name = site["name"]
     today = date.today()
     detected = now_iso()
-    with pg.cursor() as cur:
-        cur.execute("SELECT total FROM site_stats WHERE site=%s", (name,))
-        row = cur.fetchone()
+    # 1) read state (short DB session)
+    with connect() as pg:
+        row = pg.execute("SELECT total FROM site_stats WHERE site=%s", (name,)).fetchone()
         baseline = row is None
         prev_total = row[0] if row else 0
         by_hash = {url_hash(u): u for u in found}
         known = known_hashes(pg, by_hash)
-        new_urls = [u for h, u in by_hash.items() if h not in known]
-        new, cat_inc = [], {}
-        for url in new_urls:
-            lastmod, cat = found[url], category_of(url)
-            cat_inc[cat] = cat_inc.get(cat, 0) + 1
-            if baseline:
-                continue
-            meta = page_meta(url)
-            live, src = went_live(meta, lastmod, detected)
-            cur.execute("INSERT INTO pages VALUES (%s,%s,%s,%s,%s,%s,0,%s) ON CONFLICT (url) DO NOTHING",
-                        (url, name, meta["title"], detected, live, src, cat))
-            new.append({"site": name, "url": url, "title": meta["title"], "went_live": live,
-                        "went_live_source": src, "detected_at": detected})
+    new_urls = [u for h, u in by_hash.items() if h not in known]
+    print(f"  {len(new_urls):,} not seen before; fetching details for up to {META_LIMIT}", flush=True)
+    # 2) fetch page metadata with NO database connection open (Neon drops idle connections)
+    empty = {"title": None, "published": None, "http_last_modified": None}
+    metas = {}
+    if not baseline and new_urls:
+        newest_first = sorted(new_urls, key=lambda u: found[u] or "", reverse=True)[:META_LIMIT]
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            metas = dict(zip(newest_first, ex.map(page_meta, newest_first)))
+    # 3) write everything in one short transaction
+    new, cat_inc, page_rows = [], {}, []
+    for url in new_urls:
+        lastmod, cat = found[url], category_of(url)
+        cat_inc[cat] = cat_inc.get(cat, 0) + 1
+        if baseline:
+            continue
+        meta = metas.get(url, empty)
+        live, src = went_live(meta, lastmod, detected)
+        page_rows.append((url, name, meta["title"], detected, live, src, cat))
+        new.append({"site": name, "url": url, "title": meta["title"], "went_live": live,
+                    "went_live_source": src, "detected_at": detected})
+    # per-site stats + the rolling 7-day window of pages whose sitemap date is recent
+    recent_days = tuple((today - timedelta(days=i)).isoformat() for i in range(RECENT_DAYS))
+    today_n = sum(1 for lm in found.values() if lm and lm.startswith(recent_days))  # pages dated in the last 7 days
+    # A sitemap that re-dates a large share of its pages (or tens of thousands per week) is bulk-refreshing
+    # auto-generated pages, not publishing launches, so its dates are not trusted.
+    unreliable = bool(found) and (today_n / len(found) > UNRELIABLE_RATIO or today_n > RECENT_MAX)
+    recent = [] if unreliable else [(u, lm) for u, lm in found.items() if lm and lm.startswith(recent_days)]
+    with connect() as pg, pg.cursor() as cur:
+        if page_rows:
+            cur.executemany("INSERT INTO pages VALUES (%s,%s,%s,%s,%s,%s,0,%s) ON CONFLICT (url) DO NOTHING", page_rows)
         if new_urls:
             with cur.copy("COPY seen (h) FROM STDIN") as cp:
                 for u in new_urls:
                     cp.write_row((url_hash(u),))
-        for cat, n in cat_inc.items():
-            cur.execute("INSERT INTO category_counts VALUES (%s,%s,%s) ON CONFLICT (site, category) "
-                        "DO UPDATE SET n = category_counts.n + EXCLUDED.n", (name, cat, n))
-        # per-site stats + the rolling 7-day window of pages whose sitemap date is recent
-        recent_days = tuple((today - timedelta(days=i)).isoformat() for i in range(RECENT_DAYS))
-        today_n = sum(1 for lm in found.values() if lm and lm.startswith(recent_days))  # pages dated in the last 7 days
-        # A sitemap that re-dates a large share of its pages (or tens of thousands per week) is bulk-refreshing
-        # auto-generated pages, not publishing launches, so its dates are not trusted.
-        unreliable = bool(found) and (today_n / len(found) > UNRELIABLE_RATIO or today_n > RECENT_MAX)
+        if cat_inc:
+            cur.executemany("INSERT INTO category_counts VALUES (%s,%s,%s) ON CONFLICT (site, category) "
+                            "DO UPDATE SET n = category_counts.n + EXCLUDED.n",
+                            [(name, c, n) for c, n in cat_inc.items()])
         cur.execute("INSERT INTO site_stats VALUES (%s,%s,%s,%s,%s) ON CONFLICT (site) DO UPDATE SET "
                     "total=EXCLUDED.total, today_count=EXCLUDED.today_count, unreliable=EXCLUDED.unreliable, "
                     "synced_at=EXCLUDED.synced_at", (name, prev_total + len(new_urls), today_n, unreliable, detected))
-        recent_days = tuple((today - timedelta(days=i)).isoformat() for i in range(RECENT_DAYS))
-        recent = [] if unreliable else [(u, lm) for u, lm in found.items() if lm and lm.startswith(recent_days)]
         if recent:  # one batched call (pipelined), not one network round trip per row
             cur.executemany("INSERT INTO pages VALUES (%s,%s,NULL,%s,%s,'sitemap lastmod',1,%s) ON CONFLICT (url) DO NOTHING",
                             [(u, name, detected, lm, category_of(u)) for u, lm in recent])
         cur.execute("DELETE FROM pages WHERE site=%s AND baseline=1 AND url <> ALL(%s)", (name, [u for u, _ in recent]))
-    pg.commit()
+        pg.commit()
     if baseline:
         print(f"  first run: recorded {len(found)} existing pages as baseline (not reported)")
     else:
@@ -353,17 +381,24 @@ def process_site(pg, site, found, all_new):
 def cmd_run(args):
     with open(args.config) as f:
         sites = json.load(f)
-    all_new = []
+    all_new, failed = [], []
     for site in sites:
-        print(f"\n== {site['name']} ({site['url']})")
-        found = discover(site)  # network only; DB connection is opened afterwards
-        if not found:
-            print("  nothing discovered (site blocked, empty, or filters too strict) - skipping")
-            continue
-        with connect() as pg:
-            process_site(pg, site, found, all_new)
+        print(f"\n== {site['name']} ({site['url']})", flush=True)
+        try:
+            found = discover(site)  # network only
+            print(f"  discovered {len(found):,} pages", flush=True)
+            if not found:
+                print("  nothing discovered (site blocked, empty, or every page is in an excluded category) - skipping")
+                continue
+            process_site(site, found, all_new)
+        except Exception as err:  # one site failing must not lose the others' results
+            print(f"  !! {site['name']} failed: {err!r} - continuing with the next site")
+            failed.append(site["name"])
     notify(all_new)
     print(f"\nDone. {len(all_new)} new page(s) across {len(sites)} site(s).")
+    if failed:
+        print("FAILED sites:", ", ".join(failed))
+        sys.exit(1)  # makes the GitHub Actions run show red
 
 
 def cmd_history(args):
