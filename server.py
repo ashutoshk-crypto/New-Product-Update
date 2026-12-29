@@ -170,6 +170,8 @@ def render(qs):
     summ = query(f"SELECT site, category, count(*) c, max(went_live) FROM pages WHERE {new_cond}{sw} "
                  f"GROUP BY site, category ORDER BY c DESC LIMIT 40", new_args + sa)
     mx = max([r[2] for r in summ] or [1])
+    # newest first (or oldest first, following the Sort option); ties broken by count
+    summ = sorted(summ, key=lambda r: (r[3] or "", r[2]), reverse=(order == "new"))
     summ_html = "".join(
         f'<a class="sum{" on" if (s == site and c == cat) else ""}" style="--w:{max(6, n * 100 // mx)}%;--h:{hue(s)}" '
         f'href="/?{urlencode({"seg": seg, "site": s, "cat": c or "", "show": "7d"})}"><i class=dot></i>'
@@ -266,6 +268,28 @@ td:nth-child(3){{white-space:nowrap;font-weight:600}}
 .layout{{display:grid;grid-template-columns:360px minmax(0,1fr);gap:22px;align-items:start}}
 aside{{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;border-radius:18px;scrollbar-width:thin}}
 @media(max-width:900px){{.layout{{grid-template-columns:1fr}}aside{{position:static;max-height:none}}}}
+@media(max-width:700px){{
+.wrap{{padding:14px 12px 40px}}
+header.hero{{padding:20px 18px;border-radius:18px;gap:12px;margin-bottom:16px}}
+h1{{font-size:24px}}.logo{{width:44px;height:44px;font-size:22px}}
+.live{{margin-left:0;font-size:12px;padding:7px 12px}}
+.stats{{grid-template-columns:1fr 1fr;gap:10px}}.stat{{padding:14px 14px 12px}}.stat b{{font-size:26px}}
+.seg a{{padding:8px 14px}}
+form{{padding:12px;gap:10px}}label.f,label.f.grow,label.f.grow2{{flex:1 1 100%;min-width:0}}button{{width:100%}}
+.card{{overflow-x:visible}}
+table,tbody{{display:block}}thead{{display:none}}
+tr{{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;padding:14px;border-bottom:1px solid var(--line)}}
+tr:last-child{{border-bottom:0}}
+td{{display:block;padding:0;border:0;min-width:0}}
+td:nth-child(1){{grid-column:1/3;margin-bottom:6px}}
+td:nth-child(2){{grid-column:1/3;margin-bottom:8px}}
+td:nth-child(3),td:nth-child(4){{white-space:normal;font-size:12.5px}}
+td:nth-child(3)::before{{content:"Went live";display:block;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}}
+td:nth-child(4)::before{{content:"First seen";display:block;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}}
+td.empty{{grid-column:1/3;padding:30px 0}}
+tbody tr:hover td:first-child{{box-shadow:none}}
+.url{{max-width:none}}
+}}
 aside .card{{padding:18px!important}}
 aside .card>.sub{{font-size:15px;color:var(--text)}}
 .sums{{display:flex;flex-direction:column;gap:7px}}
