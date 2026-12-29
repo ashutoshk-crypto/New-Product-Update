@@ -1,8 +1,15 @@
 name: Launch watcher
 on:
   schedule:
-    - cron: "30 3 * * *"   # 09:00 IST daily
+    # Off-peak odd minutes: GitHub delays or drops scheduled runs at busy times (e.g. :00 / :30).
+    - cron: "17 4 * * *"   # ~09:47 IST daily (main run)
+    - cron: "43 7 * * *"   # ~13:13 IST daily (backup in case the main run is skipped; safe to run twice)
   workflow_dispatch: {}
+concurrency:
+  group: launch-watcher
+  cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
   watch:
     runs-on: ubuntu-latest
